@@ -1,3 +1,18 @@
+import { db } from './firebase';
+import {
+  collection,
+  doc,
+  getDocs,
+  setDoc,
+  deleteDoc,
+  addDoc,
+  query,
+  orderBy,
+  limit,
+  writeBatch,
+  onSnapshot,
+  type Unsubscribe,
+} from 'firebase/firestore';
 import type { Language } from './translations';
 
 export interface Word {
@@ -26,6 +41,15 @@ export interface LeaderboardEntry {
   topic: string;
 }
 
+export interface Player {
+  id: string;
+  nickname: string;
+  gamesPlayed: number;
+  lastPlayed: string;
+  totalPoints: number;
+  totalErrors: number;
+}
+
 export interface GameState {
   nickname: string;
   language: Language;
@@ -41,6 +65,15 @@ export interface GameState {
   answers: { wordId: string; correct: boolean; time: number }[];
 }
 
+// Collection names
+const COLLECTIONS = {
+  WORDS: 'words',
+  TOPICS: 'topics',
+  LEADERBOARD: 'leaderboard',
+  PLAYERS: 'players',
+  CLASSES: 'classes',
+};
+
 export const defaultTopics: Topic[] = [
   { id: 'hobby', icon: '⚽', names: { ru: 'Хобби', uk: 'Хобі', en: 'Hobby', fr: 'Loisirs', sq: 'Hobi', hi: 'शौक', ar: 'هوايات', az: 'Hobbi' } },
   { id: 'time', icon: '🕒', names: { ru: 'Время', uk: 'Час', en: 'Time', fr: 'Temps', sq: 'Koha', hi: 'समय', ar: 'الوقت', az: 'Vaxt' } },
@@ -54,7 +87,6 @@ export const defaultTopics: Topic[] = [
 ];
 
 export const defaultWords: Word[] = [
-  // Example words - will be populated via admin
   {
     id: '1',
     german: 'spielen',
@@ -78,125 +110,393 @@ export const defaultWords: Word[] = [
   },
 ];
 
-const STORAGE_KEYS = {
-  WORDS: 'german-battle-words',
-  TOPICS: 'german-battle-topics',
-  LEADERBOARD: 'german-battle-leaderboard',
-  BEST_RESULTS: 'german-battle-best-results',
-  SAVED_NICKNAME: 'german-battle-nickname',
-  SAVED_LANGUAGE: 'german-battle-language',
-  CLASSES: 'german-battle-classes',
-};
+export const defaultClasses = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'];
 
-export function getWords(): Word[] {
-  if (typeof window === 'undefined') return defaultWords;
-  const stored = localStorage.getItem(STORAGE_KEYS.WORDS);
-  if (stored) {
-    try {
-      return JSON.parse(stored);
-    } catch {
-      return defaultWords;
-    }
+// Cache for data
+let wordsCache: Word[] | null = null;
+let topicsCache: Topic[] | null = null;
+let classesCache: string[] | null = null;
+
+// ============== WORDS ==============
+
+export async function getWordsAsync(): Promise<Word[]> {
+  try {
+    const querySnapshot = await getDocs(collection(db, COLLECTIONS.WORDS));
+    const words: Word[] = [];
+    querySnapshot.forEach((doc) => {
+      words.push({ id: doc.id, ...doc.data() } as Word);
+    });
+    wordsCache = words.length > 0 ? words : defaultWords;
+    return wordsCache;
+  } catch (error) {
+    console.error('Error fetching words:', error);
+    return defaultWords;
   }
-  return defaultWords;
 }
 
-export function saveWords(words: Word[]): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEYS.WORDS, JSON.stringify(words));
+export function getWords(): Word[] {
+  return wordsCache || defaultWords;
+}
+
+export function subscribeToWords(callback: (words: Word[]) => void): Unsubscribe {
+  return onSnapshot(collection(db, COLLECTIONS.WORDS), (snapshot) => {
+    const words: Word[] = [];
+    snapshot.forEach((doc) => {
+      words.push({ id: doc.id, ...doc.data() } as Word);
+    });
+    wordsCache = words.length > 0 ? words : defaultWords;
+    callback(wordsCache);
+  }, (error) => {
+    console.error('Error subscribing to words:', error);
+    callback(defaultWords);
+  });
+}
+
+export async function saveWord(word: Word): Promise<void> {
+  try {
+    const wordRef = doc(db, COLLECTIONS.WORDS, word.id);
+    const { id, ...wordData } = word;
+    await setDoc(wordRef, wordData);
+  } catch (error) {
+    console.error('Error saving word:', error);
+    throw error;
+  }
+}
+
+export async function deleteWord(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.WORDS, id));
+  } catch (error) {
+    console.error('Error deleting word:', error);
+    throw error;
+  }
+}
+
+export async function saveWords(words: Word[]): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    
+    // First, delete all existing words
+    const existingDocs = await getDocs(collection(db, COLLECTIONS.WORDS));
+    existingDocs.forEach((existingDoc) => {
+      batch.delete(existingDoc.ref);
+    });
+    
+    // Then add all new words
+    words.forEach((word) => {
+      const wordRef = doc(db, COLLECTIONS.WORDS, word.id);
+      const { id, ...wordData } = word;
+      batch.set(wordRef, wordData);
+    });
+    
+    await batch.commit();
+    wordsCache = words;
+  } catch (error) {
+    console.error('Error saving words:', error);
+    throw error;
+  }
+}
+
+// ============== TOPICS ==============
+
+export async function getTopicsAsync(): Promise<Topic[]> {
+  try {
+    const querySnapshot = await getDocs(collection(db, COLLECTIONS.TOPICS));
+    const topics: Topic[] = [];
+    querySnapshot.forEach((doc) => {
+      topics.push({ id: doc.id, ...doc.data() } as Topic);
+    });
+    topicsCache = topics.length > 0 ? topics : defaultTopics;
+    return topicsCache;
+  } catch (error) {
+    console.error('Error fetching topics:', error);
+    return defaultTopics;
+  }
 }
 
 export function getTopics(): Topic[] {
-  if (typeof window === 'undefined') return defaultTopics;
-  const stored = localStorage.getItem(STORAGE_KEYS.TOPICS);
-  if (stored) {
-    try {
-      return JSON.parse(stored);
-    } catch {
-      return defaultTopics;
-    }
-  }
-  return defaultTopics;
+  return topicsCache || defaultTopics;
 }
 
-export function saveTopics(topics: Topic[]): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEYS.TOPICS, JSON.stringify(topics));
+export function subscribeToTopics(callback: (topics: Topic[]) => void): Unsubscribe {
+  return onSnapshot(collection(db, COLLECTIONS.TOPICS), (snapshot) => {
+    const topics: Topic[] = [];
+    snapshot.forEach((doc) => {
+      topics.push({ id: doc.id, ...doc.data() } as Topic);
+    });
+    topicsCache = topics.length > 0 ? topics : defaultTopics;
+    callback(topicsCache);
+  }, (error) => {
+    console.error('Error subscribing to topics:', error);
+    callback(defaultTopics);
+  });
+}
+
+export async function saveTopic(topic: Topic): Promise<void> {
+  try {
+    const topicRef = doc(db, COLLECTIONS.TOPICS, topic.id);
+    const { id, ...topicData } = topic;
+    await setDoc(topicRef, topicData);
+  } catch (error) {
+    console.error('Error saving topic:', error);
+    throw error;
+  }
+}
+
+export async function deleteTopic(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.TOPICS, id));
+  } catch (error) {
+    console.error('Error deleting topic:', error);
+    throw error;
+  }
+}
+
+export async function saveTopics(topics: Topic[]): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    
+    const existingDocs = await getDocs(collection(db, COLLECTIONS.TOPICS));
+    existingDocs.forEach((existingDoc) => {
+      batch.delete(existingDoc.ref);
+    });
+    
+    topics.forEach((topic) => {
+      const topicRef = doc(db, COLLECTIONS.TOPICS, topic.id);
+      const { id, ...topicData } = topic;
+      batch.set(topicRef, topicData);
+    });
+    
+    await batch.commit();
+    topicsCache = topics;
+  } catch (error) {
+    console.error('Error saving topics:', error);
+    throw error;
+  }
+}
+
+// ============== LEADERBOARD ==============
+
+export async function getLeaderboardAsync(): Promise<LeaderboardEntry[]> {
+  try {
+    const q = query(
+      collection(db, COLLECTIONS.LEADERBOARD),
+      orderBy('errors', 'asc'),
+      orderBy('time', 'asc'),
+      limit(100)
+    );
+    const querySnapshot = await getDocs(q);
+    const entries: LeaderboardEntry[] = [];
+    querySnapshot.forEach((doc) => {
+      entries.push({ id: doc.id, ...doc.data() } as LeaderboardEntry);
+    });
+    return entries;
+  } catch (error) {
+    console.error('Error fetching leaderboard:', error);
+    return [];
+  }
 }
 
 export function getLeaderboard(): LeaderboardEntry[] {
-  if (typeof window === 'undefined') return [];
-  const stored = localStorage.getItem(STORAGE_KEYS.LEADERBOARD);
-  if (stored) {
-    try {
-      return JSON.parse(stored);
-    } catch {
-      return [];
-    }
-  }
   return [];
 }
 
-export function saveLeaderboardEntry(entry: LeaderboardEntry): void {
-  if (typeof window === 'undefined') return;
-  const leaderboard = getLeaderboard();
-  leaderboard.push(entry);
+export function subscribeToLeaderboard(callback: (entries: LeaderboardEntry[]) => void): Unsubscribe {
+  const q = query(
+    collection(db, COLLECTIONS.LEADERBOARD),
+    orderBy('errors', 'asc'),
+    orderBy('time', 'asc'),
+    limit(100)
+  );
   
-  // Sort: fewer errors first, then faster time
-  leaderboard.sort((a, b) => {
-    if (a.errors !== b.errors) return a.errors - b.errors;
-    return a.time - b.time;
+  return onSnapshot(q, (snapshot) => {
+    const entries: LeaderboardEntry[] = [];
+    snapshot.forEach((doc) => {
+      entries.push({ id: doc.id, ...doc.data() } as LeaderboardEntry);
+    });
+    callback(entries);
+  }, (error) => {
+    console.error('Error subscribing to leaderboard:', error);
+    callback([]);
   });
-  
-  // Keep top 100
-  const trimmed = leaderboard.slice(0, 100);
-  localStorage.setItem(STORAGE_KEYS.LEADERBOARD, JSON.stringify(trimmed));
 }
 
-export function getBestResult(nickname: string, classLevel: string, topic: string): LeaderboardEntry | null {
-  if (typeof window === 'undefined') return null;
-  const stored = localStorage.getItem(STORAGE_KEYS.BEST_RESULTS);
-  if (stored) {
-    try {
-      const results: Record<string, LeaderboardEntry> = JSON.parse(stored);
-      const key = `${nickname}-${classLevel}-${topic}`;
-      return results[key] || null;
-    } catch {
-      return null;
-    }
+export async function saveLeaderboardEntry(entry: Omit<LeaderboardEntry, 'id'>): Promise<void> {
+  try {
+    await addDoc(collection(db, COLLECTIONS.LEADERBOARD), entry);
+    // Also update player stats
+    await updatePlayerStats(entry.nickname, entry.points, entry.errors);
+  } catch (error) {
+    console.error('Error saving leaderboard entry:', error);
+    throw error;
   }
-  return null;
 }
 
-export function saveBestResult(entry: LeaderboardEntry): boolean {
-  if (typeof window === 'undefined') return false;
-  const stored = localStorage.getItem(STORAGE_KEYS.BEST_RESULTS);
-  let results: Record<string, LeaderboardEntry> = {};
-  
-  if (stored) {
-    try {
-      results = JSON.parse(stored);
-    } catch {
-      results = {};
-    }
+export async function clearLeaderboard(): Promise<void> {
+  try {
+    const querySnapshot = await getDocs(collection(db, COLLECTIONS.LEADERBOARD));
+    const batch = writeBatch(db);
+    querySnapshot.forEach((doc) => {
+      batch.delete(doc.ref);
+    });
+    await batch.commit();
+  } catch (error) {
+    console.error('Error clearing leaderboard:', error);
+    throw error;
   }
-  
-  const key = `${entry.nickname}-${entry.classLevel}-${entry.topic}`;
-  const existing = results[key];
-  
-  // Check if new result is better (fewer errors, or same errors but faster)
-  const isBetter = !existing || 
-    entry.errors < existing.errors || 
-    (entry.errors === existing.errors && entry.time < existing.time);
-  
-  if (isBetter) {
-    results[key] = entry;
-    localStorage.setItem(STORAGE_KEYS.BEST_RESULTS, JSON.stringify(results));
-    return true;
-  }
-  
-  return false;
 }
+
+// ============== PLAYERS ==============
+
+export async function getPlayersAsync(): Promise<Player[]> {
+  try {
+    const querySnapshot = await getDocs(collection(db, COLLECTIONS.PLAYERS));
+    const players: Player[] = [];
+    querySnapshot.forEach((doc) => {
+      players.push({ id: doc.id, ...doc.data() } as Player);
+    });
+    return players.sort((a, b) => b.gamesPlayed - a.gamesPlayed);
+  } catch (error) {
+    console.error('Error fetching players:', error);
+    return [];
+  }
+}
+
+export function subscribeToPlayers(callback: (players: Player[]) => void): Unsubscribe {
+  return onSnapshot(collection(db, COLLECTIONS.PLAYERS), (snapshot) => {
+    const players: Player[] = [];
+    snapshot.forEach((doc) => {
+      players.push({ id: doc.id, ...doc.data() } as Player);
+    });
+    callback(players.sort((a, b) => b.gamesPlayed - a.gamesPlayed));
+  }, (error) => {
+    console.error('Error subscribing to players:', error);
+    callback([]);
+  });
+}
+
+async function updatePlayerStats(nickname: string, points: number, errors: number): Promise<void> {
+  try {
+    const playersSnapshot = await getDocs(collection(db, COLLECTIONS.PLAYERS));
+    let existingPlayer: Player | null = null;
+    let existingDocId: string | null = null;
+    
+    playersSnapshot.forEach((doc) => {
+      const data = doc.data();
+      if (data.nickname === nickname) {
+        existingPlayer = { id: doc.id, ...data } as Player;
+        existingDocId = doc.id;
+      }
+    });
+    
+    if (existingPlayer && existingDocId) {
+      const playerRef = doc(db, COLLECTIONS.PLAYERS, existingDocId);
+      await setDoc(playerRef, {
+        nickname,
+        gamesPlayed: existingPlayer.gamesPlayed + 1,
+        lastPlayed: new Date().toISOString(),
+        totalPoints: existingPlayer.totalPoints + points,
+        totalErrors: existingPlayer.totalErrors + errors,
+      });
+    } else {
+      await addDoc(collection(db, COLLECTIONS.PLAYERS), {
+        nickname,
+        gamesPlayed: 1,
+        lastPlayed: new Date().toISOString(),
+        totalPoints: points,
+        totalErrors: errors,
+      });
+    }
+  } catch (error) {
+    console.error('Error updating player stats:', error);
+  }
+}
+
+export async function deletePlayer(nickname: string): Promise<void> {
+  try {
+    // Delete player record
+    const playersSnapshot = await getDocs(collection(db, COLLECTIONS.PLAYERS));
+    const batch = writeBatch(db);
+    
+    playersSnapshot.forEach((doc) => {
+      const data = doc.data();
+      if (data.nickname === nickname) {
+        batch.delete(doc.ref);
+      }
+    });
+    
+    // Delete leaderboard entries for this player
+    const leaderboardSnapshot = await getDocs(collection(db, COLLECTIONS.LEADERBOARD));
+    leaderboardSnapshot.forEach((doc) => {
+      const data = doc.data();
+      if (data.nickname === nickname) {
+        batch.delete(doc.ref);
+      }
+    });
+    
+    await batch.commit();
+  } catch (error) {
+    console.error('Error deleting player:', error);
+    throw error;
+  }
+}
+
+// Legacy function for compatibility
+export function getAllPlayers(): { nickname: string; gamesPlayed: number; lastPlayed: string }[] {
+  return [];
+}
+
+export function deletePlayerFromLeaderboard(nickname: string): void {
+  deletePlayer(nickname).catch(console.error);
+}
+
+// ============== CLASSES ==============
+
+export async function getClassesAsync(): Promise<string[]> {
+  try {
+    const querySnapshot = await getDocs(collection(db, COLLECTIONS.CLASSES));
+    if (querySnapshot.empty) {
+      return defaultClasses;
+    }
+    const classes: string[] = [];
+    querySnapshot.forEach((doc) => {
+      classes.push(doc.data().name as string);
+    });
+    classesCache = classes.sort((a, b) => parseInt(a) - parseInt(b));
+    return classesCache;
+  } catch (error) {
+    console.error('Error fetching classes:', error);
+    return defaultClasses;
+  }
+}
+
+export function getClasses(): string[] {
+  return classesCache || defaultClasses;
+}
+
+export async function saveClasses(classes: string[]): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    
+    const existingDocs = await getDocs(collection(db, COLLECTIONS.CLASSES));
+    existingDocs.forEach((existingDoc) => {
+      batch.delete(existingDoc.ref);
+    });
+    
+    classes.forEach((cls) => {
+      const classRef = doc(db, COLLECTIONS.CLASSES, cls);
+      batch.set(classRef, { name: cls });
+    });
+    
+    await batch.commit();
+    classesCache = classes;
+  } catch (error) {
+    console.error('Error saving classes:', error);
+    throw error;
+  }
+}
+
+// ============== UTILITY FUNCTIONS ==============
 
 export function shuffleArray<T>(array: T[]): T[] {
   const shuffled = [...array];
@@ -214,7 +514,6 @@ export function generateOptions(correctWord: Word, allWords: Word[], language: L
   const shuffledOthers = shuffleArray(otherWords);
   const wrongOptions = shuffledOthers.slice(0, 3).map(w => w.translations[language]);
   
-  // If not enough wrong options, generate placeholder ones
   while (wrongOptions.length < 3) {
     wrongOptions.push(`---`);
   }
@@ -243,7 +542,13 @@ export function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substr(2);
 }
 
-// Nickname persistence
+// ============== LOCAL STORAGE FUNCTIONS (for nickname/language persistence) ==============
+
+const STORAGE_KEYS = {
+  SAVED_NICKNAME: 'german-battle-nickname',
+  SAVED_LANGUAGE: 'german-battle-language',
+};
+
 export function getSavedNickname(): string {
   if (typeof window === 'undefined') return '';
   return localStorage.getItem(STORAGE_KEYS.SAVED_NICKNAME) || '';
@@ -264,61 +569,50 @@ export function saveLanguage(language: string): void {
   localStorage.setItem(STORAGE_KEYS.SAVED_LANGUAGE, language);
 }
 
-// Classes management
-export const defaultClasses = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'];
+// ============== BEST RESULTS (keep in Firebase) ==============
 
-export function getClasses(): string[] {
-  if (typeof window === 'undefined') return defaultClasses;
-  const stored = localStorage.getItem(STORAGE_KEYS.CLASSES);
-  if (stored) {
-    try {
-      return JSON.parse(stored);
-    } catch {
-      return defaultClasses;
-    }
+export async function getBestResult(nickname: string, classLevel: string, topic: string): Promise<LeaderboardEntry | null> {
+  try {
+    const leaderboard = await getLeaderboardAsync();
+    const filtered = leaderboard.filter(
+      e => e.nickname === nickname && e.classLevel === classLevel && e.topic === topic
+    );
+    if (filtered.length === 0) return null;
+    return filtered.sort((a, b) => {
+      if (a.errors !== b.errors) return a.errors - b.errors;
+      return a.time - b.time;
+    })[0];
+  } catch (error) {
+    console.error('Error getting best result:', error);
+    return null;
   }
-  return defaultClasses;
 }
 
-export function saveClasses(classes: string[]): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEYS.CLASSES, JSON.stringify(classes));
-}
+// ============== INITIALIZE DATA ==============
 
-// Get all unique players from leaderboard
-export function getAllPlayers(): { nickname: string; gamesPlayed: number; lastPlayed: string }[] {
-  const leaderboard = getLeaderboard();
-  const playersMap = new Map<string, { gamesPlayed: number; lastPlayed: string }>();
-  
-  leaderboard.forEach(entry => {
-    const existing = playersMap.get(entry.nickname);
-    if (existing) {
-      existing.gamesPlayed++;
-      if (entry.date > existing.lastPlayed) {
-        existing.lastPlayed = entry.date;
-      }
-    } else {
-      playersMap.set(entry.nickname, { gamesPlayed: 1, lastPlayed: entry.date });
+export async function initializeData(): Promise<void> {
+  try {
+    // Check if topics exist, if not, initialize with defaults
+    const topicsSnapshot = await getDocs(collection(db, COLLECTIONS.TOPICS));
+    if (topicsSnapshot.empty) {
+      console.log('Initializing default topics...');
+      await saveTopics(defaultTopics);
     }
-  });
-  
-  return Array.from(playersMap.entries()).map(([nickname, data]) => ({
-    nickname,
-    ...data
-  })).sort((a, b) => b.gamesPlayed - a.gamesPlayed);
-}
-
-// Clear leaderboard
-export function clearLeaderboard(): void {
-  if (typeof window === 'undefined') return;
-  localStorage.removeItem(STORAGE_KEYS.LEADERBOARD);
-  localStorage.removeItem(STORAGE_KEYS.BEST_RESULTS);
-}
-
-// Delete player from leaderboard
-export function deletePlayerFromLeaderboard(nickname: string): void {
-  if (typeof window === 'undefined') return;
-  const leaderboard = getLeaderboard();
-  const filtered = leaderboard.filter(e => e.nickname !== nickname);
-  localStorage.setItem(STORAGE_KEYS.LEADERBOARD, JSON.stringify(filtered));
+    
+    // Check if words exist, if not, initialize with defaults
+    const wordsSnapshot = await getDocs(collection(db, COLLECTIONS.WORDS));
+    if (wordsSnapshot.empty) {
+      console.log('Initializing default words...');
+      await saveWords(defaultWords);
+    }
+    
+    // Check if classes exist, if not, initialize with defaults
+    const classesSnapshot = await getDocs(collection(db, COLLECTIONS.CLASSES));
+    if (classesSnapshot.empty) {
+      console.log('Initializing default classes...');
+      await saveClasses(defaultClasses);
+    }
+  } catch (error) {
+    console.error('Error initializing data:', error);
+  }
 }
