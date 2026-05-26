@@ -17,7 +17,7 @@ interface AdminPanelProps {
   onClose: () => void;
 }
 
-const ADMIN_PASSWORD = 'admin123';
+const ADMIN_PASSWORD = 'Gw8$kL2#mNp9@xQz4!vRt7&yUj5';
 
 export function AdminPanel({ language, onClose }: AdminPanelProps) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
