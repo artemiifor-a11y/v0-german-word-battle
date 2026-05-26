@@ -55,23 +55,24 @@ export function StartScreen({ onStart, onOpenAdmin, onOpenLeaderboard }: StartSc
       </div>
 
       <div className="relative w-full max-w-md">
-        {/* Admin & Leaderboard buttons */}
-        <div className="absolute -top-16 right-0 flex gap-2">
-          <button
-            onClick={onOpenLeaderboard}
-            className="glass px-4 py-2 rounded-xl text-sm hover:bg-secondary/50 transition-all duration-300"
-          >
-            🏆
-          </button>
-          <button
-            onClick={onOpenAdmin}
-            className="glass px-4 py-2 rounded-xl text-sm hover:bg-secondary/50 transition-all duration-300"
-          >
-            ⚙️
-          </button>
-        </div>
-
         <div className="glass rounded-3xl p-8 shadow-2xl">
+          {/* Admin & Leaderboard buttons */}
+          <div className="flex justify-end gap-2 mb-4">
+            <button
+              onClick={onOpenLeaderboard}
+              className="glass px-4 py-2 rounded-xl text-sm hover:bg-secondary/50 transition-all duration-300 flex items-center gap-2"
+            >
+              <span>🏆</span>
+              <span className="hidden sm:inline">{t(language, 'leaderboard')}</span>
+            </button>
+            <button
+              onClick={onOpenAdmin}
+              className="glass px-4 py-2 rounded-xl text-sm hover:bg-secondary/50 transition-all duration-300 flex items-center gap-2"
+            >
+              <span>⚙️</span>
+              <span className="hidden sm:inline">Admin</span>
+            </button>
+          </div>
           {/* Title */}
           <div className="text-center mb-8">
             <div className="text-5xl mb-3">🇩🇪</div>
