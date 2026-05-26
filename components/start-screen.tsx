@@ -4,7 +4,12 @@ import { useState, useEffect, useCallback } from 'react';
 import { languages, type Language, t } from '@/lib/translations';
 import { 
   getWords, 
-  getTopics, 
+  getTopics,
+  getClasses,
+  getSavedNickname,
+  saveNickname,
+  getSavedLanguage,
+  saveLanguage,
   shuffleArray, 
   type Word, 
   type Topic 
@@ -26,15 +31,29 @@ export function StartScreen({ onStart, onOpenAdmin, onOpenLeaderboard }: StartSc
   const [availableClasses, setAvailableClasses] = useState<string[]>([]);
 
   useEffect(() => {
+    // Load saved nickname and language
+    const savedNickname = getSavedNickname();
+    const savedLang = getSavedLanguage() as Language;
+    if (savedNickname) setNickname(savedNickname);
+    if (savedLang) setLanguage(savedLang);
+    
     const loadedTopics = getTopics();
     const loadedWords = getWords();
+    const loadedClasses = getClasses();
     setTopics(loadedTopics);
     setWords(loadedWords);
-    
-    // Get unique classes from words
-    const classes = [...new Set(loadedWords.map(w => w.classLevel))].sort((a, b) => parseInt(a) - parseInt(b));
-    setAvailableClasses(classes.length > 0 ? classes : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']);
+    setAvailableClasses(loadedClasses);
   }, []);
+
+  const handleNicknameChange = (value: string) => {
+    setNickname(value);
+    saveNickname(value);
+  };
+
+  const handleLanguageChange = (lang: Language) => {
+    setLanguage(lang);
+    saveLanguage(lang);
+  };
 
   const getFilteredWordCount = useCallback(() => {
     let filtered = words.filter(w => w.classLevel === classLevel);
@@ -86,7 +105,7 @@ export function StartScreen({ onStart, onOpenAdmin, onOpenLeaderboard }: StartSc
               type="text"
               placeholder={t(language, 'enterNickname')}
               value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
+              onChange={(e) => handleNicknameChange(e.target.value)}
               className="w-full bg-input/50 border border-border rounded-xl px-4 py-3 text-lg focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all placeholder:text-muted-foreground"
               maxLength={20}
             />
@@ -99,7 +118,7 @@ export function StartScreen({ onStart, onOpenAdmin, onOpenLeaderboard }: StartSc
               {languages.map((lang) => (
                 <button
                   key={lang.code}
-                  onClick={() => setLanguage(lang.code)}
+                  onClick={() => handleLanguageChange(lang.code)}
                   className={`flex flex-col items-center p-3 rounded-xl transition-all duration-300 ${
                     language === lang.code
                       ? 'bg-primary text-primary-foreground scale-105'

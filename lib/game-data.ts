@@ -83,6 +83,9 @@ const STORAGE_KEYS = {
   TOPICS: 'german-battle-topics',
   LEADERBOARD: 'german-battle-leaderboard',
   BEST_RESULTS: 'german-battle-best-results',
+  SAVED_NICKNAME: 'german-battle-nickname',
+  SAVED_LANGUAGE: 'german-battle-language',
+  CLASSES: 'german-battle-classes',
 };
 
 export function getWords(): Word[] {
@@ -238,4 +241,84 @@ export function formatTime(seconds: number): string {
 
 export function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substr(2);
+}
+
+// Nickname persistence
+export function getSavedNickname(): string {
+  if (typeof window === 'undefined') return '';
+  return localStorage.getItem(STORAGE_KEYS.SAVED_NICKNAME) || '';
+}
+
+export function saveNickname(nickname: string): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(STORAGE_KEYS.SAVED_NICKNAME, nickname);
+}
+
+export function getSavedLanguage(): string {
+  if (typeof window === 'undefined') return 'ru';
+  return localStorage.getItem(STORAGE_KEYS.SAVED_LANGUAGE) || 'ru';
+}
+
+export function saveLanguage(language: string): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(STORAGE_KEYS.SAVED_LANGUAGE, language);
+}
+
+// Classes management
+export const defaultClasses = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'];
+
+export function getClasses(): string[] {
+  if (typeof window === 'undefined') return defaultClasses;
+  const stored = localStorage.getItem(STORAGE_KEYS.CLASSES);
+  if (stored) {
+    try {
+      return JSON.parse(stored);
+    } catch {
+      return defaultClasses;
+    }
+  }
+  return defaultClasses;
+}
+
+export function saveClasses(classes: string[]): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(STORAGE_KEYS.CLASSES, JSON.stringify(classes));
+}
+
+// Get all unique players from leaderboard
+export function getAllPlayers(): { nickname: string; gamesPlayed: number; lastPlayed: string }[] {
+  const leaderboard = getLeaderboard();
+  const playersMap = new Map<string, { gamesPlayed: number; lastPlayed: string }>();
+  
+  leaderboard.forEach(entry => {
+    const existing = playersMap.get(entry.nickname);
+    if (existing) {
+      existing.gamesPlayed++;
+      if (entry.date > existing.lastPlayed) {
+        existing.lastPlayed = entry.date;
+      }
+    } else {
+      playersMap.set(entry.nickname, { gamesPlayed: 1, lastPlayed: entry.date });
+    }
+  });
+  
+  return Array.from(playersMap.entries()).map(([nickname, data]) => ({
+    nickname,
+    ...data
+  })).sort((a, b) => b.gamesPlayed - a.gamesPlayed);
+}
+
+// Clear leaderboard
+export function clearLeaderboard(): void {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem(STORAGE_KEYS.LEADERBOARD);
+  localStorage.removeItem(STORAGE_KEYS.BEST_RESULTS);
+}
+
+// Delete player from leaderboard
+export function deletePlayerFromLeaderboard(nickname: string): void {
+  if (typeof window === 'undefined') return;
+  const leaderboard = getLeaderboard();
+  const filtered = leaderboard.filter(e => e.nickname !== nickname);
+  localStorage.setItem(STORAGE_KEYS.LEADERBOARD, JSON.stringify(filtered));
 }

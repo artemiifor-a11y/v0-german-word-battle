@@ -7,9 +7,17 @@ import {
   saveWords,
   getTopics,
   saveTopics,
+  getClasses,
+  saveClasses,
+  getLeaderboard,
+  getAllPlayers,
+  deletePlayerFromLeaderboard,
+  clearLeaderboard,
   generateId,
+  formatTime,
   type Word,
   type Topic,
+  type LeaderboardEntry,
 } from '@/lib/game-data';
 
 interface AdminPanelProps {
@@ -24,9 +32,12 @@ export function AdminPanel({ language, onClose }: AdminPanelProps) {
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState(false);
   
-  const [activeTab, setActiveTab] = useState<'words' | 'topics'>('words');
+  const [activeTab, setActiveTab] = useState<'words' | 'topics' | 'classes' | 'players'>('words');
   const [words, setWords] = useState<Word[]>([]);
   const [topics, setTopics] = useState<Topic[]>([]);
+  const [classes, setClasses] = useState<string[]>([]);
+  const [players, setPlayers] = useState<{ nickname: string; gamesPlayed: number; lastPlayed: string }[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [search, setSearch] = useState('');
   const [filterClass, setFilterClass] = useState<string>('all');
   const [filterTopic, setFilterTopic] = useState<string>('all');
@@ -42,6 +53,9 @@ export function AdminPanel({ language, onClose }: AdminPanelProps) {
     if (isAuthenticated) {
       setWords(getWords());
       setTopics(getTopics());
+      setClasses(getClasses());
+      setPlayers(getAllPlayers());
+      setLeaderboard(getLeaderboard());
     }
   }, [isAuthenticated]);
 
@@ -102,6 +116,36 @@ export function AdminPanel({ language, onClose }: AdminPanelProps) {
     const updatedTopics = topics.filter(tp => tp.id !== id);
     setTopics(updatedTopics);
     saveTopics(updatedTopics);
+  };
+
+  // Class operations
+  const addClass = (newClass: string) => {
+    if (!classes.includes(newClass)) {
+      const updated = [...classes, newClass].sort((a, b) => parseInt(a) - parseInt(b));
+      setClasses(updated);
+      saveClasses(updated);
+    }
+  };
+
+  const deleteClass = (cls: string) => {
+    const updated = classes.filter(c => c !== cls);
+    setClasses(updated);
+    saveClasses(updated);
+  };
+
+  // Player operations
+  const handleDeletePlayer = (nickname: string) => {
+    deletePlayerFromLeaderboard(nickname);
+    setPlayers(getAllPlayers());
+    setLeaderboard(getLeaderboard());
+  };
+
+  const handleClearLeaderboard = () => {
+    if (confirm(t(language, 'confirmClearLeaderboard') || 'Clear all leaderboard data?')) {
+      clearLeaderboard();
+      setPlayers([]);
+      setLeaderboard([]);
+    }
   };
 
   // Import/Export
@@ -233,14 +277,14 @@ export function AdminPanel({ language, onClose }: AdminPanelProps) {
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-2 mb-4">
+        <div className="flex flex-wrap gap-2 mb-4">
           <button
             onClick={() => setActiveTab('words')}
             className={`px-6 py-3 rounded-xl font-semibold transition-all ${
               activeTab === 'words' ? 'bg-primary text-primary-foreground' : 'glass hover:bg-secondary/50'
             }`}
           >
-            📚 {t(language, 'words')} ({words.length})
+            {t(language, 'words')} ({words.length})
           </button>
           <button
             onClick={() => setActiveTab('topics')}
@@ -248,7 +292,23 @@ export function AdminPanel({ language, onClose }: AdminPanelProps) {
               activeTab === 'topics' ? 'bg-primary text-primary-foreground' : 'glass hover:bg-secondary/50'
             }`}
           >
-            🏷️ {t(language, 'topics')} ({topics.length})
+            {t(language, 'topics')} ({topics.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('classes')}
+            className={`px-6 py-3 rounded-xl font-semibold transition-all ${
+              activeTab === 'classes' ? 'bg-primary text-primary-foreground' : 'glass hover:bg-secondary/50'
+            }`}
+          >
+            {t(language, 'classes')} ({classes.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('players')}
+            className={`px-6 py-3 rounded-xl font-semibold transition-all ${
+              activeTab === 'players' ? 'bg-primary text-primary-foreground' : 'glass hover:bg-secondary/50'
+            }`}
+          >
+            {t(language, 'players')} ({players.length})
           </button>
         </div>
 
@@ -393,6 +453,27 @@ export function AdminPanel({ language, onClose }: AdminPanelProps) {
               ))}
             </div>
           </div>
+        )}
+
+        {/* Classes Tab */}
+        {activeTab === 'classes' && (
+          <ClassesTab
+            classes={classes}
+            language={language}
+            onAddClass={addClass}
+            onDeleteClass={deleteClass}
+          />
+        )}
+
+        {/* Players Tab */}
+        {activeTab === 'players' && (
+          <PlayersTab
+            players={players}
+            leaderboard={leaderboard}
+            language={language}
+            onDeletePlayer={handleDeletePlayer}
+            onClearLeaderboard={handleClearLeaderboard}
+          />
         )}
 
         {/* Word Edit Modal */}
@@ -616,6 +697,181 @@ function TopicEditModal({
           >
             {t(language, 'cancel')}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Classes Tab Component
+function ClassesTab({
+  classes,
+  language,
+  onAddClass,
+  onDeleteClass,
+}: {
+  classes: string[];
+  language: Language;
+  onAddClass: (cls: string) => void;
+  onDeleteClass: (cls: string) => void;
+}) {
+  const [newClass, setNewClass] = useState('');
+
+  const handleAdd = () => {
+    if (newClass.trim() && !classes.includes(newClass.trim())) {
+      onAddClass(newClass.trim());
+      setNewClass('');
+    }
+  };
+
+  return (
+    <div className="glass rounded-2xl p-4 md:p-6">
+      <div className="flex flex-wrap gap-4 mb-6">
+        <input
+          type="text"
+          placeholder={t(language, 'newClass')}
+          value={newClass}
+          onChange={(e) => setNewClass(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
+          className="flex-1 min-w-[150px] bg-input/50 border border-border rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary/50"
+        />
+        <button
+          onClick={handleAdd}
+          disabled={!newClass.trim() || classes.includes(newClass.trim())}
+          className="px-4 py-2 rounded-xl bg-primary text-primary-foreground font-semibold hover:scale-105 transition-all disabled:opacity-50"
+        >
+          + {t(language, 'addClass')}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+        {classes.map(cls => (
+          <div
+            key={cls}
+            className="glass rounded-xl p-4 flex items-center justify-between"
+          >
+            <span className="text-xl font-bold">{cls}</span>
+            <button
+              onClick={() => onDeleteClass(cls)}
+              className="p-1 rounded-lg hover:bg-destructive/20 text-destructive transition-all"
+            >
+              x
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {classes.length === 0 && (
+        <div className="text-center py-12 text-muted-foreground">
+          {t(language, 'noClasses')}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Players Tab Component
+function PlayersTab({
+  players,
+  leaderboard,
+  language,
+  onDeletePlayer,
+  onClearLeaderboard,
+}: {
+  players: { nickname: string; gamesPlayed: number; lastPlayed: string }[];
+  leaderboard: LeaderboardEntry[];
+  language: Language;
+  onDeletePlayer: (nickname: string) => void;
+  onClearLeaderboard: () => void;
+}) {
+  const getLangFlag = (code: Language) => {
+    return languages.find(l => l.code === code)?.flag || '';
+  };
+
+  return (
+    <div className="glass rounded-2xl p-4 md:p-6">
+      <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+        <h2 className="text-lg font-semibold">
+          {t(language, 'totalPlayers')}: {players.length}
+        </h2>
+        <button
+          onClick={onClearLeaderboard}
+          className="px-4 py-2 rounded-xl bg-destructive text-destructive-foreground font-semibold hover:scale-105 transition-all"
+        >
+          {t(language, 'clearLeaderboard')}
+        </button>
+      </div>
+
+      {/* Players list */}
+      <div className="mb-8">
+        <h3 className="text-md font-semibold mb-4">{t(language, 'players')}</h3>
+        <div className="space-y-2 max-h-[40vh] overflow-y-auto">
+          {players.map(player => (
+            <div
+              key={player.nickname}
+              className="glass rounded-xl p-4 flex flex-wrap items-center justify-between gap-4"
+            >
+              <div>
+                <div className="font-semibold">{player.nickname}</div>
+                <div className="text-sm text-muted-foreground">
+                  {t(language, 'gamesPlayed')}: {player.gamesPlayed} | {t(language, 'lastPlayed')}: {new Date(player.lastPlayed).toLocaleDateString()}
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  if (confirm(`${t(language, 'deletePlayer')} "${player.nickname}"?`)) {
+                    onDeletePlayer(player.nickname);
+                  }
+                }}
+                className="px-3 py-1 rounded-lg glass hover:bg-destructive/20 text-destructive transition-all text-sm"
+              >
+                {t(language, 'delete')}
+              </button>
+            </div>
+          ))}
+          {players.length === 0 && (
+            <div className="text-center py-8 text-muted-foreground">
+              {t(language, 'noPlayers')}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Leaderboard preview */}
+      <div>
+        <h3 className="text-md font-semibold mb-4">{t(language, 'leaderboard')} (Top 10)</h3>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-muted-foreground border-b border-border">
+                <th className="text-left p-2">#</th>
+                <th className="text-left p-2">{t(language, 'nickname')}</th>
+                <th className="text-center p-2">{t(language, 'class')}</th>
+                <th className="text-center p-2">{t(language, 'language')}</th>
+                <th className="text-center p-2">{t(language, 'points')}</th>
+                <th className="text-center p-2">{t(language, 'errors')}</th>
+                <th className="text-center p-2">{t(language, 'time')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {leaderboard.slice(0, 10).map((entry, index) => (
+                <tr key={entry.id} className="border-b border-border/50">
+                  <td className="p-2">{index + 1}</td>
+                  <td className="p-2">{entry.nickname}</td>
+                  <td className="text-center p-2">{entry.classLevel}</td>
+                  <td className="text-center p-2">{getLangFlag(entry.language)}</td>
+                  <td className="text-center p-2 text-primary">{entry.points}</td>
+                  <td className="text-center p-2 text-destructive">{entry.errors}</td>
+                  <td className="text-center p-2">{formatTime(entry.time)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {leaderboard.length === 0 && (
+            <div className="text-center py-8 text-muted-foreground">
+              {t(language, 'noResults')}
+            </div>
+          )}
         </div>
       </div>
     </div>
